@@ -1,4 +1,4 @@
-// Development protocol. No active frontend integration yet.
+// Authenticated durable background generation.
 import { DurableObject } from "cloudflare:workers";
 const MIN=60000, DAY=86400000, MAX_INPUT=600000, MAX_OUTPUT=300000;
 const json=(body,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"no-store"}});
@@ -35,12 +35,12 @@ function textOf(p,raw){
 function parsePlan(p,raw){
  let str=textOf(p,raw);if(typeof str!=="string"||!str.trim())throw Error("empty_model_reply");
  str=str.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,"").replace(/\s*\x60\x60\x60$/,"");
- const data=JSON.parse(str);if(!data||!Array.isArray(data.messages))throw Error("invalid_proactive_reply");
+ let data;try{data=JSON.parse(str)}catch{throw Error("invalid_proactive_reply")}if(!data||!Array.isArray(data.messages))throw Error("invalid_proactive_reply");
  return {...data,actions:[]};
 }
-async function readLimited(response,max){
+async function readLimited(response,max,modelResponse=false){
  if(!response.body)throw Error("empty_response");const reader=response.body.getReader(),decoder=new TextDecoder();let size=0,body="";
- try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>max){await reader.cancel();throw Error("payload_too_large")}body+=decoder.decode(value,{stream:true})}body+=decoder.decode();return JSON.parse(body)}finally{reader.releaseLock()}
+ try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>max){await reader.cancel();throw Error("payload_too_large")}body+=decoder.decode(value,{stream:true})}body+=decoder.decode();try{return JSON.parse(body)}catch(e){if(modelResponse){if(/^\s*(?:<!doctype html|<html)/i.test(body))throw Error("model_html_response");if(/^\s*(?:data:|event:)/.test(body))throw Error("model_unexpected_stream");throw Error("model_invalid_json")}throw e}}finally{reader.releaseLock()}
 }
 export class ChatTasks extends DurableObject {
  constructor(ctx,env){super(ctx,env);this.ctx=ctx;this.store=ctx.storage;this.abort=null}
@@ -105,15 +105,18 @@ export class ChatTasks extends DurableObject {
   });
   if(!claimed)return;
   const ctrl=new AbortController();this.abort=ctrl;const timeout=setTimeout(()=>ctrl.abort(),120000);
-  let result,error;
+  let result,error,stage="connect";
   try{
-   const response=await fetch(claimed.model.url,{method:"POST",headers:claimed.model.headers,body:JSON.stringify(claimed.model.body),redirect:"error",signal:ctrl.signal});
-   if(!response.ok)throw Error("model_http_"+response.status);
-   const raw=await readLimited(response,MAX_OUTPUT);
+   const response=await fetch(claimed.model.url,{method:"POST",headers:claimed.model.headers,body:JSON.stringify(claimed.model.body),redirect:"manual",signal:ctrl.signal});
+   stage="response";
+   if([301,302,303,307,308].includes(response.status)){await response.body?.cancel().catch(()=>{});throw Error("model_redirect_"+response.status)}
+   if(!response.ok){await response.body?.cancel().catch(()=>{});throw Error("model_http_"+response.status)}
+   const raw=await readLimited(response,MAX_OUTPUT,true);
+   stage="parse";
    if(raw?.error)throw Error("model_error");
    if(claimed.kind==="proactive")result={parsed:parsePlan(claimed.model.provider,raw)};
    else {if(!textOf(claimed.model.provider,raw))throw Error("empty_model_reply");result={provider:claimed.model.provider,raw}}
-  }catch(e){error=ctrl.signal.aborted?"model_timeout_or_cancelled":(e instanceof Error&&/^(model_http_\d+|model_error|payload_too_large|empty_model_reply|invalid_proactive_reply)$/.test(e.message)?e.message:"model_request_failed")}
+  }catch(e){error=ctrl.signal.aborted?"model_timeout_or_cancelled":(e instanceof Error&&/^(model_http_\d+|model_redirect_\d+|model_error|payload_too_large|empty_response|empty_model_reply|invalid_proactive_reply|model_html_response|model_invalid_json|model_unexpected_stream)$/.test(e.message)?e.message:stage==="connect"?"model_connection_failed":stage==="response"?"model_response_read_failed":"model_response_parse_failed")}
   finally{clearTimeout(timeout);if(this.abort===ctrl)this.abort=null}
   await this.ctx.blockConcurrencyWhile(async()=>{
    const s=await this.load(),now=Date.now();
