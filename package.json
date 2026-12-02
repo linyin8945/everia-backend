@@ -1,0 +1,20 @@
+{
+  "name": "everia-backend",
+  "version": "0.1.0-alpha",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "EVERIA_SECRET": {
+        "description": "设置至少 32 个字符的随机连接密钥，仅保存在自己的 Cloudflare Secret 中，不要使用示例值。"
+      }
+    }
+  }
+}
