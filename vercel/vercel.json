@@ -19,7 +19,7 @@
     },
     {
       "source": "/v1/push/:device/:op",
-      "destination": "/api/role?op=unsupported"
+      "destination": "/api/role?op=push&device=:device&action=:op"
     }
   ]
 }
