@@ -1,5 +1,5 @@
 import { Receiver } from "@upstash/qstash";
-import { ID,TASK_ID,settings,loadFresh,cas,seal,unseal,terminal,publish } from "../lib/store.js";
+import { ID,TASK_ID,settings,loadFresh,cas,seal,unseal,terminal,publish,dispatchSchedule } from "../lib/store.js";
 import { randomUUID } from "node:crypto";
 import { promptForSchedule,parsePlan,notificationEntries } from "../lib/plan.js";
 import { sendPush,hasPush } from "../lib/push.js";
@@ -26,6 +26,8 @@ export default {async fetch(request){
     if(p.mode==="push"){
       const old=await loadFresh(cfg,device,role),s=old.state,j=s.job;
       if(s.revision!==revision||j?.id!==id||j.status!=="done"||!j.pushPending)return json({ok:true,ignored:true});
+      if(j.pushStartedAt&&Date.now()-j.pushStartedAt<25000)return json({error:"push_running"},503);
+      if(!await cas(cfg,device,role,old,{...s,job:{...j,pushStartedAt:Date.now()}}))return json({error:"storage_conflict"},503);
       let accepted=false;
       try{const result=unseal(cfg,j.result);accepted=(await sendPush(cfg,device,{id,conversationId:role,name:j.roleName,messages:notificationEntries(result)})).ok===true}catch{}
       for(let i=0;i<5;i++){const curr=await loadFresh(cfg,device,role),state=curr.state;if(state.revision!==revision||state.job?.id!==id||!state.job.pushPending)return json({ok:true,ignored:true});if(await cas(cfg,device,role,curr,{...state,job:{...state.job,pushPending:false,pushAccepted:accepted}}))return json({ok:true})}
@@ -36,7 +38,7 @@ export default {async fetch(request){
       const old=await loadFresh(cfg,device,role),s=old.state;let j=s.job;
       if(s.revision!==revision)return json({ok:true,ignored:true});
       if(j?.id===id&&j.status==="done"&&j.pushPending){await publish(cfg,device,role,revision,id,0,"push");return json({ok:true})}
-      if(!j&&s.schedule?.previousId===id){await publish(cfg,device,role,revision,s.schedule.id,s.schedule.nextAt);return json({ok:true})}
+      if(!j&&s.schedule?.previousId===id){await dispatchSchedule(cfg,device,role,revision,s.schedule);return json({ok:true})}
       if(!j&&s.schedule?.id===id){
         if(s.schedule.expiresAt<=Date.now())return json({ok:true,ignored:true});
         if(s.schedule.nextAt>Date.now()+1500)return json({error:"not_due"},503);
@@ -67,12 +69,12 @@ export default {async fetch(request){
         if(visible){delete plan.nextCheckAt;next.job=terminal(j,"done",undefined,seal(cfg,result))}
         else if(!(s.schedule.mode==="auto"&&plan.nextCheckAt===null)){
           const proposed=Date.parse(plan.nextContactAt??plan.nextCheckAt),delay=s.schedule.mode==="interval"?s.schedule.intervalMs:Number.isFinite(proposed)?Math.max(60000,Math.min(86400000,proposed-now)):1800000;
-          if(now+delay<s.schedule.expiresAt)next.schedule={...s.schedule,id:randomUUID(),previousId:id,nextAt:now+delay};
+          if(now+delay<s.schedule.expiresAt)next.schedule={...s.schedule,id:randomUUID(),previousId:id,dispatchPending:true,nextAt:now+delay};
         }
       }else next.job=terminal(j,"done",undefined,seal(cfg,result));
       if(next.job?.status==="done"&&claimed.unified&&notificationEntries(result).length&&await hasPush(cfg,device).catch(()=>false)){next.job.roleName=claimed.roleName;next.job.pushPending=true}
       if(!await cas(cfg,device,role,old,next))continue;
-      if(next.schedule)await publish(cfg,device,role,revision,next.schedule.id,next.schedule.nextAt);
+      if(next.schedule)await dispatchSchedule(cfg,device,role,revision,next.schedule);
       if(next.job?.pushPending)await publish(cfg,device,role,revision,id,0,"push");
       return json({ok:true});
     }
