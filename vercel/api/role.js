@@ -1,5 +1,5 @@
 import { checkRequest,readLimited } from "../lib/model.js";
-import { ID,TASK_ID,settings,secretOk,redis,loadFresh,cas,view,seal,publish } from "../lib/store.js";
+import { ID,TASK_ID,settings,secretOk,redis,loadFresh,cas,view,seal,publish,dispatchSchedule } from "../lib/store.js";
 import { pushRoute } from "../lib/push.js";
 import { json,preflight } from "../lib/http.js";
 export default {async fetch(request){
@@ -29,12 +29,12 @@ export default {async fetch(request){
     if(op==="schedule"&&(!["auto","interval"].includes(p.mode)||!Number.isFinite(p.expiresAt)||p.expiresAt<=now||p.expiresAt>now+7*86400000))return json({error:"invalid_schedule_lease"},400);
     for(let attempt=0;attempt<5;attempt++){
       const old=await loadFresh(cfg,device,role),s=old.state,j=s.job;
-      if(op==="state")return json(view(cfg,s));
+      if(op==="state"){if(!j&&s.schedule?.dispatchPending)await dispatchSchedule(cfg,device,role,s.revision,s.schedule);return json(view(cfg,s));}
       if(op==="manual"&&j?.id===p.id&&p.revision===s.revision){
         if(j.status==="queued")await publish(cfg,device,role,s.revision,j.id);
         return json(view(cfg,s),202);
       }
-      if(op==="schedule"&&s.schedule?.id===p.id&&s.revision===p.revision&&!j){await publish(cfg,device,role,s.revision,p.id,s.schedule.nextAt);return json(view(cfg,s),202)}
+      if(op==="schedule"&&s.schedule?.id===p.id&&s.revision===p.revision&&!j){await dispatchSchedule(cfg,device,role,s.revision,s.schedule);return json(view(cfg,s),202)}
       let next;
       if(op==="cancel"){
         if(p.revision<=s.revision)return json({error:"stale_revision",revision:s.revision},409);
@@ -47,11 +47,12 @@ export default {async fetch(request){
         const meta={roleName:typeof p.roleName==="string"?p.roleName.slice(0,60):"CHAR",unified:p.unified===true};
         if(op==="schedule"){
           const intervalMs=Math.max(60000,Math.min(86400000,Math.round(Number(p.intervalMs)||1800000))),nextAt=Math.max(now+1000,Math.min(p.expiresAt,Number(p.nextAt)||now+intervalMs));
-          next={revision:p.revision,job:null,schedule:{id:p.id,mode:p.mode,intervalMs,nextAt,expiresAt:p.expiresAt,request:seal(cfg,model),...meta}};
+          next={revision:p.revision,job:null,schedule:{id:p.id,dispatchPending:true,mode:p.mode,intervalMs,nextAt,expiresAt:p.expiresAt,request:seal(cfg,model),...meta}};
         }else next={revision:p.revision,job:{id:p.id,kind:"manual",status:"queued",createdAt:Date.now(),request:seal(cfg,model),...meta},schedule:null};
       }
       if(!await cas(cfg,device,role,old,next))continue;
-      if(op==="manual"||op==="schedule"){await publish(cfg,device,role,next.revision,p.id,next.schedule?.nextAt);return json(view(cfg,next),202)}
+      if(op==="schedule"){await dispatchSchedule(cfg,device,role,next.revision,next.schedule);return json(view(cfg,next),202)}
+      if(op==="manual"){await publish(cfg,device,role,next.revision,p.id);return json(view(cfg,next),202)}
       return json(view(cfg,next));
     }
     return json({error:"storage_conflict"},409);
