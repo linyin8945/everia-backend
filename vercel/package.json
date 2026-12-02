@@ -1,6 +1,6 @@
 {
   "name": "everia-vercel-backend",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.0-alpha.2",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,7 +8,8 @@
   },
   "dependencies": {
     "@upstash/qstash": "^2.0.0",
-    "ipaddr.js": "^2.2.0"
+    "ipaddr.js": "^2.2.0",
+    "web-push": "^3.6.7"
   },
   "scripts": {
     "test": "node --test"
