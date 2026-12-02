@@ -30,7 +30,7 @@ export default {
     if (!auth.startsWith("Bearer ") || auth.length > 4096 || !await sameSecret(auth.slice(7),secret)) {
       return json({error:"unauthorized"},401);
     }
-    if (!match) return json({service:"everia-backend",version:1,build:"0.2.1-alpha",ok:true,capabilities:["durable-chat-v1","proactive-v1"]});
+    if (!match) return json({service:"everia-backend",version:1,build:"0.2.2-alpha",ok:true,capabilities:["durable-chat-v1","proactive-v1"]});
     const stub = env.CHAT_TASKS.get(env.CHAT_TASKS.idFromName(match[1]+":"+match[2]));
     const response = await stub.fetch("https://internal/"+match[3], {method:request.method,body:request.method==="POST"?request.body:undefined});
     return new Response(response.body,{status:response.status,headers:{...cors,"Content-Type":"application/json; charset=utf-8"}});
