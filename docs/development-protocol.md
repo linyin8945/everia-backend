@@ -1,4 +1,4 @@
-# Development protocol — not enabled in production
+# Background task protocol v1
 
 All operations require the existing Worker runtime EVERIA_SECRET bearer credential. The Worker routes requests to one SQLite Durable Object per device/conversation, using only explicitly supplied IDs. Do not put model keys into URLs.
 
@@ -10,4 +10,4 @@ All operations require the existing Worker runtime EVERIA_SECRET bearer credenti
 
 A running request interrupted by a runtime restart is marked interrupted, never automatically replayed. Model response and input size caps are prototype constraints (600KB prepared request, 300KB response). Background stream is disabled. Proactive actions are stripped; never execute local wallet/phone/order operations in the Worker. Raw manual result is for the existing frontend parser. No telemetry or model keys in logs.
 
-Still required: frontend transport, persisted task IDs, revision/ownership handoff, delivery deduplication, actual provider compatibility and live deployment verification, settings, push and Docker. This branch is deliberately not merged into main. The production connection-test service remains unchanged.
+The integration is an alpha release. Test with your own Worker; live provider compatibility and cross-device coordination are not guaranteed. Push and Docker are not implemented. Terminal results expire after seven days.

@@ -46,10 +46,9 @@ export class ChatTasks extends DurableObject {
  constructor(ctx,env){super(ctx,env);this.ctx=ctx;this.store=ctx.storage;this.abort=null}
  async load(){return await this.store.get("state")||blank()}
  async save(s){
-  await this.store.put("state",s);
   const now=Date.now();
-  let next=s.job?.status==="queued"?now+100:s.job?.status==="running"?s.job.startedAt+150000:!s.job&&s.schedule?.nextAt&&s.schedule.nextAt<s.schedule.expiresAt?Math.max(now+100,s.schedule.nextAt):null;
-  if(next)await this.store.setAlarm(next);else await this.store.deleteAlarm();
+  const next=s.job?.status==="queued"?now+100:s.job?.status==="running"?s.job.startedAt+150000:s.job?.finishedAt?s.job.finishedAt+7*DAY:s.schedule?Math.max(now+100,Math.min(s.schedule.nextAt,s.schedule.expiresAt)):null;
+  await this.store.transaction(async txn=>{await txn.put("state",s);if(next)await txn.setAlarm(next);else await txn.deleteAlarm()});
  }
  async fetch(request){
   const op=new URL(request.url).pathname.slice(1);
@@ -89,6 +88,7 @@ export class ChatTasks extends DurableObject {
  async alarm(){
   const claimed=await this.ctx.blockConcurrencyWhile(async()=>{
    const s=await this.load(),now=Date.now();
+   if(s.job?.finishedAt){if(now>=s.job.finishedAt+7*DAY){s.job=null;s.schedule=null;await this.save(s)}else await this.save(s);return null}
    if(s.job?.status==="running"){
     // An interrupted outbound call is never automatically retried.
     s.job={id:s.job.id,kind:s.job.kind,status:"interrupted",createdAt:s.job.createdAt,finishedAt:now,error:"execution_interrupted"};s.schedule=null;await this.save(s);return null;

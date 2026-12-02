@@ -1,10 +1,10 @@
 # Everia Backend
 
-独立自托管后台服务。当前为 **0.1.0-alpha 连接测试版**：仅提供经过密钥认证的健康检查，不接收角色数据、不调用模型、不发送消息。请勿作为完整后台服务使用。
+独立自托管后台服务。当前为 **0.2.0-alpha 后台任务测试版**：提供健康检查、持久聊天任务和主动联系调度。必须使用兼容的 Everia 前端并完成用户授权。
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/linyin8945/everia-backend)
 
-## 部署（连接测试）
+## 部署
 
 1. 点击上方按钮，登录自己的 Cloudflare 及 GitHub 账号。
 2. 在部署配置中填写 Worker 名称，并为 `EVERIA_SECRET` 设置一个至少 32 字符的随机密钥（不要使用示例值、API Key 或常用密码）。
@@ -16,10 +16,11 @@
 
 ## 目前实现
 
-- GET /health：Bearer 密钥认证，返回 `{"service":"everia-backend","version":1,"ok":true}`。
-- 仅处理健康检查和跨域预检，不包含数据写入或模型代理接口。
-- 无有效密钥时拒绝请求；不记录请求内容；无遥测或开发者回传。
-- 后台生成、角色调度、持久任务、Web Push 与 Docker 尚未实现。连接测试通过不等于这些功能已经可用。
+- 密钥认证、HTTPS、SQLite Durable Objects 任务及定时唤醒。
+- 支持非流式 Gemini、OpenAI 兼容及 Claude 原生聊天请求，原始回复返回前端。后台不执行本地交易、通话等动作。
+- 主动联系支持角色自主安排及自定义间隔；发出一轮可见消息后等待客户端同步新上下文再继续调度。授权有效期最多七天；未领取的任务结果保留七天。
+- 无开发者回传，不记录请求正文。用户自己的 Worker 存储必要的上下文、模型认证及结果；请保护账号和连接密钥。
+- 推送、Docker 尚未实现。免费额度、网络与模型供应商限制仍适用。
 
 ## 本地开发
 
