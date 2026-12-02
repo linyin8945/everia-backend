@@ -5,5 +5,21 @@
   "workers_dev": true,
   "observability": {
     "enabled": false
-  }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "CHAT_TASKS",
+        "class_name": "ChatTasks"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "ChatTasks"
+      ]
+    }
+  ]
 }
