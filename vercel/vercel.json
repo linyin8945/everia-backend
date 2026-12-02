@@ -1,0 +1,25 @@
+{
+  "framework": null,
+  "functions": {
+    "api/role.js": {
+      "maxDuration": 30
+    },
+    "api/execute.js": {
+      "maxDuration": 120
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/health",
+      "destination": "/api/role?op=health"
+    },
+    {
+      "source": "/v1/roles/:device/:role/:op",
+      "destination": "/api/role?device=:device&role=:role&op=:op"
+    },
+    {
+      "source": "/v1/push/:device/:op",
+      "destination": "/api/role?op=unsupported"
+    }
+  ]
+}
