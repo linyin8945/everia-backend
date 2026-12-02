@@ -48,7 +48,7 @@ export class ChatTasks extends DurableObject {
  async save(s){
   const now=Date.now();
   const next=s.job?.status==="queued"?now+100:s.job?.status==="running"?s.job.startedAt+150000:s.job?.finishedAt?s.job.finishedAt+7*DAY:s.schedule?Math.max(now+100,Math.min(s.schedule.nextAt,s.schedule.expiresAt)):null;
-  await this.store.transaction(async txn=>{await txn.put("state",s);if(next)await txn.setAlarm(next);else await txn.deleteAlarm()});
+  await this.store.transaction(async()=>{await this.store.put("state",s);if(next)await this.store.setAlarm(next);else await this.store.deleteAlarm()});
  }
  async fetch(request){
   const op=new URL(request.url).pathname.slice(1);
