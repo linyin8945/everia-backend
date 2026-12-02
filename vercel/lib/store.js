@@ -69,3 +69,12 @@ export async function publish(cfg,device,role,revision,id,at=0,mode="generate"){
   const response=await fetch(cfg.qstash+"/v2/publish/"+cfg.callback,{method:"POST",headers:{Authorization:"Bearer "+cfg.qstashToken,"Content-Type":"application/json","Upstash-Retries":"3","Upstash-Timeout":"120s","Upstash-Deduplication-Id":digest(cfg.callback+":"+body),...(delay?{"Upstash-Delay":Math.min(604800,delay)+"s"}:{})},body,redirect:"error",signal:AbortSignal.timeout(8000)});
   if(!response.ok)throw Error("dispatch_unavailable");
 }
+
+export async function dispatchSchedule(cfg,device,role,revision,schedule){
+  await publish(cfg,device,role,revision,schedule.id,schedule.nextAt);
+  for(let i=0;i<3;i++){
+    const old=await load(cfg,device,role),s=old.state;
+    if(s.revision!==revision||s.schedule?.id!==schedule.id||!s.schedule.dispatchPending||s.job)return;
+    if(await cas(cfg,device,role,old,{...s,schedule:{...s.schedule,dispatchPending:false}}))return;
+  }
+}
