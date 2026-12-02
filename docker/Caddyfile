@@ -1,0 +1,3 @@
+{$EVERIA_DOMAIN} {
+ reverse_proxy everia:8787
+}

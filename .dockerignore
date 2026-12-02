@@ -1,0 +1,10 @@
+**
+!src/
+!src/*.js
+!docker/
+!docker/package.json
+!docker/register.mjs
+!docker/runtime.mjs
+!docker/public-fetch.mjs
+!docker/server.mjs
+!Dockerfile

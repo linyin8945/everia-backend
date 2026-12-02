@@ -1,0 +1,39 @@
+services:
+  everia:
+    build: .
+    restart: unless-stopped
+    init: true
+    environment:
+      EVERIA_SECRET: ${EVERIA_SECRET:?Set a random connection secret}
+      EVERIA_PUBLIC_URL: ${EVERIA_PUBLIC_URL:?Set your public HTTPS URL}
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - everia_data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    environment:
+      EVERIA_DOMAIN: ${EVERIA_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - everia
+volumes:
+  everia_data:
+  caddy_data:
+  caddy_config:
