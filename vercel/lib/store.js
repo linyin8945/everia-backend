@@ -12,7 +12,7 @@ export function settings(){
   if(!secret||secret.trim().length<32||!redis||!redisToken||!origin||!env.QSTASH_TOKEN||!env.QSTASH_CURRENT_SIGNING_KEY||!env.QSTASH_NEXT_SIGNING_KEY)throw Error("backend_not_configured");
   const url=new URL(origin), r=new URL(redis), q=new URL(env.QSTASH_URL||"https://qstash.upstash.io");
   if(url.protocol!=="https:"||url.username||url.password||url.search||url.hash||url.pathname!=="/"||r.protocol!=="https:"||q.protocol!=="https:")throw Error("backend_not_configured");
-  return {secret,redis:r.href.replace(/\/$/,""),redisToken,callback:url.origin+"/api/execute",qstash:q.href.replace(/\/$/,""),qstashToken:env.QSTASH_TOKEN,currentSigningKey:env.QSTASH_CURRENT_SIGNING_KEY,nextSigningKey:env.QSTASH_NEXT_SIGNING_KEY};
+  return {secret,redis:r.href.replace(/\/$/,""),redisToken,origin:url.origin,callback:url.origin+"/api/execute",qstash:q.href.replace(/\/$/,""),qstashToken:env.QSTASH_TOKEN,currentSigningKey:env.QSTASH_CURRENT_SIGNING_KEY,nextSigningKey:env.QSTASH_NEXT_SIGNING_KEY};
 }
 function keyBytes(cfg){return createHash("sha256").update("everia-vercel-v1:"+cfg.secret).digest()}
 export function seal(cfg,data){
@@ -40,20 +40,21 @@ export async function load(cfg,device,role){
   return {raw:raw||"",rev:rev||"0",state:raw?JSON.parse(raw):{revision:Number(rev||0),job:null,schedule:null}};
 }
 export async function cas(cfg,device,role,old,next){
-  const value=next.job?JSON.stringify(next):"";
+  const value=next.job||next.schedule?JSON.stringify(next):"";
   return Number(await redis(cfg,"EVAL",CAS,2,...keys(cfg,device,role),old.raw,String(old.rev),String(next.revision),value))===1;
 }
 export function view(cfg,s){
   const j=s.job;
-  return {revision:s.revision,job:j?{id:j.id,kind:"manual",status:j.status,createdAt:j.createdAt,finishedAt:j.finishedAt,error:j.error,result:j.result?unseal(cfg,j.result):undefined}:null,schedule:null};
+  return {revision:s.revision,job:j?{id:j.id,kind:j.kind,status:j.status,createdAt:j.createdAt,finishedAt:j.finishedAt,pushAccepted:j.pushAccepted,pushPending:j.pushPending,error:j.error,result:j.result?unseal(cfg,j.result):undefined}:null,schedule:s.schedule?{mode:s.schedule.mode,intervalMs:s.schedule.intervalMs,nextAt:s.schedule.nextAt,expiresAt:s.schedule.expiresAt}:null};
 }
 export function terminal(j,status,error,result){
-  return {id:j.id,kind:"manual",status,createdAt:j.createdAt,finishedAt:Date.now(),...(error?{error}:{}),...(result?{result}:{})};
+  return {id:j.id,kind:j.kind,status,createdAt:j.createdAt,finishedAt:Date.now(),...(error?{error}:{}),...(result?{result}:{})};
 }
+function scheduledExpired(s,now){return s.schedule&&s.schedule.expiresAt<=now}
 export async function loadFresh(cfg,device,role){
   for(let i=0;i<4;i++){
     const old=await load(cfg,device,role),j=old.state.job,now=Date.now();
-    if(!j)return old;
+    if(!j){if(scheduledExpired(old.state,now)){if(await cas(cfg,device,role,old,{...old.state,schedule:null}))continue;continue}return old;}
     const stale=j.status==="running"&&now-j.startedAt>150000||j.status==="queued"&&now-j.createdAt>300000;
     const expired=j.finishedAt&&now-j.finishedAt>=7*DAY;
     if(!stale&&!expired)return old;
@@ -62,8 +63,9 @@ export async function loadFresh(cfg,device,role){
   }
   throw Error("storage_conflict");
 }
-export async function publish(cfg,device,role,revision,id){
-  const body=JSON.stringify({device,role,revision,id});
-  const response=await fetch(cfg.qstash+"/v2/publish/"+cfg.callback,{method:"POST",headers:{Authorization:"Bearer "+cfg.qstashToken,"Content-Type":"application/json","Upstash-Retries":"3","Upstash-Timeout":"120s","Upstash-Deduplication-Id":digest(cfg.callback+":"+body)},body,redirect:"error",signal:AbortSignal.timeout(8000)});
+export async function publish(cfg,device,role,revision,id,at=0,mode="generate"){
+  const body=JSON.stringify(mode==="generate"?{device,role,revision,id}:{device,role,revision,id,mode});
+  const delay=Math.max(0,Math.ceil((at-Date.now())/1000));
+  const response=await fetch(cfg.qstash+"/v2/publish/"+cfg.callback,{method:"POST",headers:{Authorization:"Bearer "+cfg.qstashToken,"Content-Type":"application/json","Upstash-Retries":"3","Upstash-Timeout":"120s","Upstash-Deduplication-Id":digest(cfg.callback+":"+body),...(delay?{"Upstash-Delay":Math.min(604800,delay)+"s"}:{})},body,redirect:"error",signal:AbortSignal.timeout(8000)});
   if(!response.ok)throw Error("dispatch_unavailable");
 }
