@@ -14,6 +14,7 @@ const supported=h=>h==="fcm.googleapis.com"||h==="updates.push.services.mozilla.
 function checkSub(s){try{const u=new URL(s.endpoint);return u.protocol==="https:"&&!u.username&&!u.password&&!u.port&&!u.hash&&supported(u.hostname)&&s.endpoint.length<2048&&Buffer.from(s.keys.p256dh,"base64url").length===65&&Buffer.from(s.keys.auth,"base64url").length===16}catch{return false}}
 const prefs=p=>({preview:["full","name","hidden"].includes(p?.preview)?p.preview:"hidden",mode:p?.mode==="batch"?"batch":"single"});
 const REPLACE="if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end; if ARGV[2]=='' then redis.call('DEL',KEYS[1]) else redis.call('SET',KEYS[1],ARGV[2]) end; return 1";
+export const hasPush=async(cfg,device)=>Number(await redis(cfg,"EXISTS",base(cfg,device)+":sub"))===1;
 export async function sendPush(cfg,device,p){
  const k=base(cfg,device)+":sub",stored=await read(cfg,k);if(!stored)return {ok:false,reason:"not_subscribed"};
  const sub=stored.value,entries=(p.messages||[]).filter(x=>typeof x==="string"&&x.trim()).slice(0,20);
