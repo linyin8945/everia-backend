@@ -2,7 +2,7 @@ import { Receiver } from "@upstash/qstash";
 import { ID,TASK_ID,settings,loadFresh,cas,seal,unseal,terminal,publish } from "../lib/store.js";
 import { randomUUID } from "node:crypto";
 import { promptForSchedule,parsePlan,notificationEntries } from "../lib/plan.js";
-import { sendPush } from "../lib/push.js";
+import { sendPush,hasPush } from "../lib/push.js";
 import { generate } from "../lib/model.js";
 import { json } from "../lib/http.js";
 export default {async fetch(request){
@@ -70,7 +70,7 @@ export default {async fetch(request){
           if(now+delay<s.schedule.expiresAt)next.schedule={...s.schedule,id:randomUUID(),previousId:id,nextAt:now+delay};
         }
       }else next.job=terminal(j,"done",undefined,seal(cfg,result));
-      if(next.job?.status==="done"&&claimed.unified&&notificationEntries(result).length){next.job.roleName=claimed.roleName;next.job.pushPending=true}
+      if(next.job?.status==="done"&&claimed.unified&&notificationEntries(result).length&&await hasPush(cfg,device).catch(()=>false)){next.job.roleName=claimed.roleName;next.job.pushPending=true}
       if(!await cas(cfg,device,role,old,next))continue;
       if(next.schedule)await publish(cfg,device,role,revision,next.schedule.id,next.schedule.nextAt);
       if(next.job?.pushPending)await publish(cfg,device,role,revision,id,0,"push");
