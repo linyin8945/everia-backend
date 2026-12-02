@@ -11,6 +11,10 @@
       {
         "name": "CHAT_TASKS",
         "class_name": "ChatTasks"
+      },
+      {
+        "name": "PUSH_DEVICES",
+        "class_name": "PushDevice"
       }
     ]
   },
@@ -19,6 +23,12 @@
       "tag": "v1",
       "new_sqlite_classes": [
         "ChatTasks"
+      ]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": [
+        "PushDevice"
       ]
     }
   ]

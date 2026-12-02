@@ -1,6 +1,6 @@
 {
   "name": "everia-backend",
-  "version": "0.2.2-alpha",
+  "version": "0.3.0-alpha",
   "private": true,
   "type": "module",
   "scripts": {
@@ -16,5 +16,8 @@
         "description": "设置至少 32 个字符的随机连接密钥，仅保存在自己的 Cloudflare Secret 中，不要使用示例值。"
       }
     }
+  },
+  "dependencies": {
+    "@block65/webcrypto-web-push": "2.0.0"
   }
 }
