@@ -1,4 +1,4 @@
-import { createHash, createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createCipheriv, createDecipheriv, randomBytes, timingSafeEqual, randomUUID } from "node:crypto";
 const env=process.env, DAY=86400000;
 export const ID=/^[a-zA-Z0-9_-]{1,128}$/;
 export const TASK_ID=/^[a-zA-Z0-9_-]{8,128}$/;
@@ -40,12 +40,12 @@ export async function load(cfg,device,role){
   return {raw:raw||"",rev:rev||"0",state:raw?JSON.parse(raw):{revision:Number(rev||0),job:null,schedule:null}};
 }
 export async function cas(cfg,device,role,old,next){
-  const value=next.job||next.schedule?JSON.stringify(next):"";
+  const value=next.job||next.schedule||next.outbox?.length?JSON.stringify(next):"";
   return Number(await redis(cfg,"EVAL",CAS,2,...keys(cfg,device,role),old.raw,String(old.rev),String(next.revision),value))===1;
 }
 export function view(cfg,s){
   const j=s.job;
-  return {revision:s.revision,job:j?{id:j.id,kind:j.kind,status:j.status,createdAt:j.createdAt,finishedAt:j.finishedAt,pushAccepted:j.pushAccepted,pushPending:j.pushPending,error:j.error,result:j.result?unseal(cfg,j.result):undefined}:null,schedule:s.schedule?{mode:s.schedule.mode,intervalMs:s.schedule.intervalMs,nextAt:s.schedule.nextAt,expiresAt:s.schedule.expiresAt}:null};
+  return {revision:s.revision,outbox:(s.outbox||[]).map(o=>({...o,result:unseal(cfg,o.result)})),job:j?{id:j.id,kind:j.kind,status:j.status,createdAt:j.createdAt,finishedAt:j.finishedAt,pushAccepted:j.pushAccepted,pushPending:j.pushPending,error:j.error,result:j.result?unseal(cfg,j.result):undefined}:null,schedule:s.schedule?{mode:s.schedule.mode,intervalMs:s.schedule.intervalMs,nextAt:s.schedule.nextAt,expiresAt:s.schedule.expiresAt}:null};
 }
 export function terminal(j,status,error,result){
   return {id:j.id,kind:j.kind,status,createdAt:j.createdAt,finishedAt:Date.now(),...(error?{error}:{}),...(result?{result}:{})};
@@ -58,7 +58,7 @@ export async function loadFresh(cfg,device,role){
     const stale=j.status==="running"&&now-j.startedAt>150000||j.status==="queued"&&now-j.createdAt>300000;
     const expired=j.finishedAt&&now-j.finishedAt>=7*DAY;
     if(!stale&&!expired)return old;
-    const next={revision:old.state.revision,job:expired?null:terminal(j,"interrupted",j.status==="queued"?"dispatch_interrupted":"execution_interrupted"),schedule:null};
+    const next=old.state.schedule?.presence&&stale?{...old.state,job:null,schedule:{...old.state.schedule,id:randomUUID(),previousId:j.id,dispatchPending:true,nextAt:now+120000}}:{...old.state,job:expired?null:terminal(j,"interrupted",j.status==="queued"?"dispatch_interrupted":"execution_interrupted"),schedule:null};
     if(await cas(cfg,device,role,old,next))continue;
   }
   throw Error("storage_conflict");
