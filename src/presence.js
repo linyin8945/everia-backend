@@ -32,7 +32,7 @@ export function finishPresence(schedule,raw,now,error,startedAt=now){
  if(due.schedule){const rawUpdate=raw?.scheduleUpdate,day=p.records.find(d=>d.date===t.date),old=day?.entries||[],last=old.at(-1),seen=new Set(old.map(e=>e.time+"|"+norm(e.title)));
  const fresh=(Array.isArray(rawUpdate?.entries)?rawUpdate.entries:[]).slice(0,3).flatMap(e=>{const time=clean(e?.time,5),title=clean(e?.title,100),k=time+"|"+norm(title);if(!timeOK(time)||time>t.time||!title||seen.has(k)||last&&time<last.time||last&&norm(title)===norm(last.title))return [];seen.add(k);return [{time,title,detail:clean(e.detail),current:e.current===true}]}).sort((a,b)=>a.time.localeCompare(b.time));
  const nextMinutes=Math.max(30,Math.min(240,Number(rawUpdate?.nextMinutes)||60));p.scheduleAt=now+nextMinutes*MIN;
- if(fresh.length){const all=[...old.map(e=>({...e,current:false})),...fresh].slice(-16);all.forEach((e,i)=>e.current=e.current&&i===all.length-1);p.records=[...p.records.filter(d=>d.date!==t.date),{date:t.date,entries:all}].slice(-3);parsed.scheduleUpdate={entries:fresh,nextMinutes}}
+ if(fresh.length){const all=[...old.map(e=>({...e,current:false})),...fresh].slice(-16);all.forEach((e,i)=>e.current=e.current&&i===all.length-1);p.records=[...p.records.filter(d=>d.date!==t.date),{date:t.date,entries:all}].slice(-3);parsed.scheduleUpdate={date:t.date,cutoff:t.time,entries:fresh,nextMinutes}}
  }
  if(p.checks>=96){const nextDay=now+Math.max(MIN,(1440-(Number(t.time.slice(0,2))*60+Number(t.time.slice(3))))*MIN);if(p.chat)p.chatAt=Math.max(p.chatAt,nextDay);if(p.schedule)p.scheduleAt=Math.max(p.scheduleAt,nextDay)}
  return {presence:p,nextAt:presenceNext(p),parsed,visible:messages.length>0||!!parsed.scheduleUpdate};
