@@ -144,7 +144,7 @@ export class ChatTasks extends DurableObject {
    }else s.job={...record,status:"done",result};
    if(s.job?.status==="done"&&claimed.unified&&claimed.device&&claimed.role){
     const data=result.parsed||(()=>{try{return JSON.parse(textOf(claimed.model.provider,result.raw).trim().replace(/^\x60\x60\x60(?:json)?\s*/i,"").replace(/\s*\x60\x60\x60$/,""))}catch{return null}})();
-    const entries=(Array.isArray(data?.messages)?data.messages:[]).map(m=>typeof m==="string"?m:m?.kind==="photo"?"[照片]":m?.kind==="voice"?"[语音]":m?.text).filter(x=>typeof x==="string"&&x.trim()).slice(0,20);
+    const entries=(Array.isArray(data?.messages)?data.messages:[]).filter(m=>typeof m==="string"||m&&!m.narration&&!["narration","heart","reasoning","analysis","thinking","event"].includes(m.kind)).map(m=>typeof m==="string"?m:m?.kind==="photo"?"[照片]":m?.kind==="voice"?"[语音]":m?.text).filter(x=>typeof x==="string"&&x.trim()&&!/^\s*(?:[\[【](?:角色此刻的动作与环境|线上动描|动作描写|心声|思维过程|思考过程)[\]】]|<(?:think|thinking|analysis)\b)/i.test(x)).slice(0,20);
     if(!entries.length&&Array.isArray(data?.actions)&&data.actions.length)entries.push("有一条新的互动消息");
     if(entries.length){s.job.pushPending=true;notification={id:s.job.id,conversationId:claimed.role,name:claimed.roleName,messages:entries}}
    }
