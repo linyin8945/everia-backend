@@ -1,3 +1,4 @@
+import { presenceConfig } from "../lib/presence.js";
 import { checkRequest,readLimited } from "../lib/model.js";
 import { ID,TASK_ID,settings,secretOk,redis,loadFresh,cas,view,seal,publish,dispatchSchedule } from "../lib/store.js";
 import { pushRoute } from "../lib/push.js";
@@ -18,7 +19,7 @@ export default {async fetch(request){
     if(op==="push"){let p={};if(request.method==="POST"){try{p=await readLimited(request,40000)}catch{return json({error:"invalid_push_payload"},400)}}return await pushRoute(cfg,device,pushOp,p);}
     if(op==="health"){
       if(await redis(cfg,"PING")!=="PONG")throw Error("storage_unavailable");
-      return json({service:"everia-backend",version:1,build:"0.4.0-alpha.2-vercel",ok:true,capabilities:["durable-chat-v1","unified-reply-v1","proactive-v1","web-push-v1"]});
+      return json({service:"everia-backend",version:1,build:"0.4.0-alpha.2-vercel",ok:true,capabilities:["durable-chat-v1","unified-reply-v1","proactive-v1","web-push-v1","presence-v1"]});
     }
     if(!ID.test(device||"")||!ID.test(role||""))return json({error:"invalid_role"},400);
     let p={};if(request.method==="POST"){try{p=await readLimited(request,630000)}catch{return json({error:"invalid_payload"},400)}}
@@ -40,14 +41,16 @@ export default {async fetch(request){
         if(p.revision<=s.revision)return json({error:"stale_revision",revision:s.revision},409);
         next={revision:p.revision,job:null,schedule:null};
       }else if(op==="ack"){
+        if(p.revision===s.revision&&s.outbox?.[0]?.id===p.id){next={...s,outbox:s.outbox.slice(1)};if(!await cas(cfg,device,role,old,next))continue;return json(view(cfg,next))}
         if(p.revision!==s.revision||j?.id!==p.id||!["done","failed","interrupted"].includes(j?.status))return json({error:"ack_conflict",revision:s.revision},409);
         next={revision:s.revision,job:null,schedule:null};
       }else{
-        if(p.revision<=s.revision||j)return json({error:"role_busy_or_stale",revision:s.revision},409);
+        if(p.revision<=s.revision||j||s.outbox?.length)return json({error:"role_busy_or_stale",revision:s.revision},409);
         const meta={roleName:typeof p.roleName==="string"?p.roleName.slice(0,60):"CHAR",unified:p.unified===true};
         if(op==="schedule"){
           const intervalMs=Math.max(60000,Math.min(86400000,Math.round(Number(p.intervalMs)||1800000))),nextAt=Math.max(now+1000,Math.min(p.expiresAt,Number(p.nextAt)||now+intervalMs));
-          next={revision:p.revision,job:null,schedule:{id:p.id,dispatchPending:true,mode:p.mode,intervalMs,nextAt,expiresAt:p.expiresAt,request:seal(cfg,model),...meta}};
+          const presence=presenceConfig(p.presence,now);
+          next={revision:p.revision,job:null,schedule:{id:p.id,dispatchPending:true,mode:p.mode,intervalMs,nextAt:presence?Math.min(presence.nextLifeAt??Infinity,presence.nextContactAt??Infinity):nextAt,expiresAt:p.expiresAt,request:seal(cfg,model),...meta,...(presence?{presence}: {})}};
         }else next={revision:p.revision,job:{id:p.id,kind:"manual",status:"queued",createdAt:Date.now(),request:seal(cfg,model),...meta},schedule:null};
       }
       if(!await cas(cfg,device,role,old,next))continue;

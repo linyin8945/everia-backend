@@ -1,3 +1,4 @@
+import { presencePrompt,advancePresence,normalizePresence } from "../lib/presence.js";
 import { Receiver } from "@upstash/qstash";
 import { ID,TASK_ID,settings,loadFresh,cas,seal,unseal,terminal,publish,dispatchSchedule } from "../lib/store.js";
 import { randomUUID } from "node:crypto";
@@ -24,26 +25,30 @@ export default {async fetch(request){
   if(p.mode!==undefined&&p.mode!=="push")return json({error:"invalid_payload"},400);
   try{
     if(p.mode==="push"){
-      const old=await loadFresh(cfg,device,role),s=old.state,j=s.job;
+      const old=await loadFresh(cfg,device,role),s=old.state,j=s.outbox?.find(x=>x.id===id)||s.job;
       if(s.revision!==revision||j?.id!==id||j.status!=="done"||!j.pushPending)return json({ok:true,ignored:true});
       if(j.pushStartedAt&&Date.now()-j.pushStartedAt<25000)return json({error:"push_running"},503);
-      if(!await cas(cfg,device,role,old,{...s,job:{...j,pushStartedAt:Date.now()}}))return json({error:"storage_conflict"},503);
+      const patch=(state,job)=>state.outbox?.some(x=>x.id===id)?{...state,outbox:state.outbox.map(x=>x.id===id?job:x)}:{...state,job};
+      if(!await cas(cfg,device,role,old,patch(s,{...j,pushStartedAt:Date.now()})))return json({error:"storage_conflict"},503);
       let accepted=false;
       try{const result=unseal(cfg,j.result);accepted=(await sendPush(cfg,device,{id,conversationId:role,name:j.roleName,messages:notificationEntries(result)})).ok===true}catch{}
-      for(let i=0;i<5;i++){const curr=await loadFresh(cfg,device,role),state=curr.state;if(state.revision!==revision||state.job?.id!==id||!state.job.pushPending)return json({ok:true,ignored:true});if(await cas(cfg,device,role,curr,{...state,job:{...state.job,pushPending:false,pushAccepted:accepted}}))return json({ok:true})}
+      for(let i=0;i<5;i++){const curr=await loadFresh(cfg,device,role),state=curr.state;const target=state.outbox?.find(x=>x.id===id)||state.job;if(state.revision!==revision||target?.id!==id||!target.pushPending)return json({ok:true,ignored:true});if(await cas(cfg,device,role,curr,patch(state,{...target,pushPending:false,pushAccepted:accepted})))return json({ok:true})}
       return json({error:"storage_conflict"},503);
     }
     let claimed,model;
     for(let i=0;i<5;i++){
       const old=await loadFresh(cfg,device,role),s=old.state;let j=s.job;
       if(s.revision!==revision)return json({ok:true,ignored:true});
+      const delivered=s.outbox?.find(x=>x.id===id);if(delivered?.pushPending)await publish(cfg,device,role,revision,id,0,"push");
       if(j?.id===id&&j.status==="done"&&j.pushPending){await publish(cfg,device,role,revision,id,0,"push");return json({ok:true})}
       if(!j&&s.schedule?.previousId===id){await dispatchSchedule(cfg,device,role,revision,s.schedule);return json({ok:true})}
       if(!j&&s.schedule?.id===id){
         if(s.schedule.expiresAt<=Date.now())return json({ok:true,ignored:true});
         if(s.schedule.nextAt>Date.now()+1500)return json({error:"not_due"},503);
         j={id,kind:"proactive",status:"queued",createdAt:Date.now(),roleName:s.schedule.roleName,unified:s.schedule.unified};
+        if(s.schedule.presence&&(s.outbox?.length||0)>=48){const next={...s,schedule:{...s.schedule,id:randomUUID(),previousId:id,nextAt:Date.now()+3600000,dispatchPending:true}};if(await cas(cfg,device,role,old,next)){await dispatchSchedule(cfg,device,role,revision,next.schedule);return json({ok:true})}continue}
         model=promptForSchedule(unseal(cfg,s.schedule.request),s.schedule,Date.now());
+        if(s.schedule.presence){const extra=presencePrompt(s.schedule,Date.now(),s.schedule.history?unseal(cfg,s.schedule.history):[]);if(model.provider==="gemini")model.body.systemInstruction.parts.push({text:extra});else if(model.provider==="anthropic")model.body.system+=extra;else model.body.messages.find(m=>m.role==="system").content+=extra}
       }else{
         if(j?.id!==id)return json({ok:true,ignored:true});
         if(j.status==="running")return json({error:"already_running"},503);
@@ -63,6 +68,15 @@ export default {async fetch(request){
       const old=await loadFresh(cfg,device,role),s=old.state,j=s.job,now=Date.now();
       if(s.revision!==revision||j?.id!==id||j.status!=="running"||j.startedAt!==claimed.startedAt)return json({ok:true,ignored:true});
       let next={revision,job:null,schedule:null};
+      if(claimed.kind==="proactive"&&s.schedule?.presence){
+        const plan=error?{}:normalizePresence(s.schedule,result.parsed,claimed.startedAt);const nextSchedule=advancePresence(s.schedule,plan,now,!!error);const outbox=[...(s.outbox||[])];
+        if(!error){result.parsed=plan;const visible=notificationEntries(result).length>0;const entries=plan.scheduleEntries||[];if(visible||entries.length){const record=terminal(j,"done",undefined,seal(cfg,result));if(visible&&claimed.unified&&await hasPush(cfg,device).catch(()=>false)){record.roleName=claimed.roleName;record.pushPending=true}outbox.push(record);const history=s.schedule.history?unseal(cfg,s.schedule.history):[];nextSchedule.history=seal(cfg,[...history,{at:now,messages:notificationEntries(result),date:plan.scheduleDate,entries}].slice(-12))}}
+        next={revision,job:null,outbox,schedule:nextSchedule.nextAt<s.schedule.expiresAt?{...nextSchedule,id:randomUUID(),previousId:id,dispatchPending:true}:null};
+        if(!await cas(cfg,device,role,old,next))continue;
+        if(next.schedule)await dispatchSchedule(cfg,device,role,revision,next.schedule);
+        if(outbox.at(-1)?.id===id&&outbox.at(-1).pushPending)await publish(cfg,device,role,revision,id,0,"push");
+        return json({ok:true});
+      }
       if(error)next.job=terminal(j,"failed",error);
       else if(claimed.kind==="proactive"&&s.schedule){
         const plan=result.parsed,visible=plan.actions?.length>0||plan.messages.some(m=>typeof m==="string"?!!m.trim():typeof m?.text==="string"&&!!m.text.trim());
