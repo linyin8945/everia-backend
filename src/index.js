@@ -32,7 +32,7 @@ export default {
       return json({error:"unauthorized"},401);
     }
     if (push){const stub=env.PUSH_DEVICES.get(env.PUSH_DEVICES.idFromName(push[1]));const res=await stub.fetch("https://internal/"+push[2],{method:request.method,headers:{"x-everia-origin":url.origin},body:request.method==="POST"?request.body:undefined});return new Response(res.body,{status:res.status,headers:{...cors,"Content-Type":"application/json; charset=utf-8"}})}
-    if (!match) return json({service:"everia-backend",version:1,build:"0.3.0-alpha",ok:true,capabilities:["durable-chat-v1","proactive-v1","unified-reply-v1","web-push-v1"]});
+    if (!match) return json({service:"everia-backend",version:1,build:"0.5.0-alpha.1-cloudflare",ok:true,capabilities:["durable-chat-v1","proactive-v1","unified-reply-v1","web-push-v1","presence-v2"]});
     const stub = env.CHAT_TASKS.get(env.CHAT_TASKS.idFromName(match[1]+":"+match[2]));
     const response = await stub.fetch("https://internal/"+match[3], {method:request.method,headers:{"x-everia-device":match[1],"x-everia-role":match[2]},body:request.method==="POST"?request.body:undefined});
     return new Response(response.body,{status:response.status,headers:{...cors,"Content-Type":"application/json; charset=utf-8"}});
