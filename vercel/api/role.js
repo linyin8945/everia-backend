@@ -30,7 +30,7 @@ export default {async fetch(request){
     if(op==="schedule"&&(!["auto","interval"].includes(p.mode)||!Number.isFinite(p.expiresAt)||p.expiresAt<=now||p.expiresAt>now+7*86400000))return json({error:"invalid_schedule_lease"},400);
     for(let attempt=0;attempt<5;attempt++){
       const old=await loadFresh(cfg,device,role),s=old.state,j=s.job;
-      if(op==="state"){if(!j&&s.schedule?.dispatchPending)await dispatchSchedule(cfg,device,role,s.revision,s.schedule);return json(view(cfg,s));}
+      if(op==="state"){if(!j&&s.schedule?.dispatchPending)await dispatchSchedule(cfg,device,role,s.revision,s.schedule);for(const o of (s.outbox||[]).filter(x=>x.pushPending&&now-x.finishedAt<120000).slice(0,3))await publish(cfg,device,role,s.revision,o.id,0,"push").catch(()=>{});return json(view(cfg,s));}
       if(op==="manual"&&j?.id===p.id&&p.revision===s.revision){
         if(j.status==="queued")await publish(cfg,device,role,s.revision,j.id);
         return json(view(cfg,s),202);

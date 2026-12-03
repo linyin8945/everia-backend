@@ -70,6 +70,9 @@ export async function publish(cfg,device,role,revision,id,at=0,mode="generate"){
   if(!response.ok)throw Error("dispatch_unavailable");
 }
 
+// One shared generation budget for this secret; manual user requests are not counted.
+const RESERVE="local n=tonumber(redis.call('GET',KEYS[1]) or '0'); if n>=tonumber(ARGV[1]) then return 0 end; redis.call('INCR',KEYS[1]); redis.call('EXPIRE',KEYS[1],172800); return 1";
+export async function reservePresence(cfg){const day=new Date().toISOString().slice(0,10),key="everia:presence:budget:"+digest(cfg.secret)+":"+day;return Number(await redis(cfg,"EVAL",RESERVE,1,key,400))===1}
 export async function dispatchSchedule(cfg,device,role,revision,schedule){
   await publish(cfg,device,role,revision,schedule.id,schedule.nextAt);
   for(let i=0;i<3;i++){

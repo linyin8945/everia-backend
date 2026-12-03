@@ -15,11 +15,11 @@ export function makePresence(raw,nextAt,now){
 export function presenceNext(p){return Math.min(...[p.chat&&p.chatAt,p.schedule&&p.scheduleAt].filter(Boolean))}
 export function presenceDue(p,now){return {chat:p.chat&&p.chatAt<=now+1500,schedule:p.schedule&&p.scheduleAt<=now+1500}}
 export function presencePrompt(p,now){
- const t=local(now,p.timezone),due=presenceDue(p,now);
+ const t=local(now,p.timezone),due=presenceDue(p,startedAt);
  return "\n【Presence v2 生活引擎】以此处当前本地时间为准："+t.date+" "+t.time+"（"+p.timezone+"），覆盖快照中旧时间。此轮不是 USER 的新消息。此前离线期间角色已经发出的消息（不代表 USER 已阅读或回应）："+JSON.stringify(p.history.slice(-18))+"。不得重复发送、不得虚构 USER 回应。"+(due.chat?"按角色性格自主决定是否联系，messages 可为空。":"本轮只更新生活，messages 必须为空。")+" actions 必须为空：离线阶段不执行交易、来电等本机操作。"+(due.schedule?" 可在同一根对象附 scheduleUpdate:{\"entries\":[{\"time\":\"HH:mm\",\"title\":\"短活动\",\"detail\":\"可空\",\"current\":true}],\"nextMinutes\":60}；最多3项，只记录今天截至此刻已经发生或正在发生的事，无变化返回空数组，不重复或编造 USER 行为；正常30-60分钟，忙碌60-120分钟，睡眠120-240分钟。":" 本轮无需日程更新。")+(due.schedule||p.read?" 已有日程："+JSON.stringify(p.records)+(p.read?"。聊天可自然参考。":"。仅用于日程更新，不作为聊天记忆。"):"")+" 可附 nextCheckAt（未来 ISO 时间或 null），角色没有联系意愿也可保持沉默。保留聊天原有 JSON、动描和心声协议，不将内部字段写入消息。";
 }
 const internal=x=>/^\s*(?:[\[【](?:角色此刻的动作与环境|线上动描|动作描写|心声|思维过程|思考过程)[\]】]|<(?:think|thinking|analysis)\b)/i.test(x);
-export function finishPresence(schedule,raw,now,error){
+export function finishPresence(schedule,raw,now,error,startedAt=now){
  const p=structuredClone(schedule.presence),t=local(now,p.timezone),due=presenceDue(p,now);
  if(p.checksDay!==t.date){p.checksDay=t.date;p.checks=0}
  p.checks++;
